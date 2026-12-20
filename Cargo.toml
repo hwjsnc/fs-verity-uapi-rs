@@ -4,4 +4,4 @@ version = "1.0.0"
 edition = "2024"
 
 [dependencies]
-libc = { git = "https://github.com/hwjsnc/rust-libc.git", rev="c797646b32b8aa17bf6d5494fb73bb3ce56ccabb" }
+libc = "0.2.192"
