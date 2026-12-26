@@ -1,11 +1,9 @@
-//! Partial Rust bindings for the Linux [fs-verity](https://docs.kernel.org/filesystems/fsverity.html) kernel API.
-//!
-//! There is an alternative crate at <https://docs.rs/fs-verity/latest/fs_verity/> which provides a kernel API and a user-space-only implementation, but with many more dependencies compared to this crate.
+#![doc = include_str!("../README.md")]
 
 use std::io::ErrorKind;
 use std::mem::offset_of;
+use std::os::fd::AsFd;
 use std::os::fd::AsRawFd as _;
-use std::os::fd::{AsFd, BorrowedFd};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum HashAlg {
@@ -91,6 +89,11 @@ impl core::fmt::Display for HashAlgValue {
 ///
 /// Passing a salt is optional; pass an empty slice to use the unsalted hash function.
 pub fn fs_verity_enable<F: AsFd>(fd: F, block_size: u32, alg: HashAlg, salt: &[u8]) -> Result<(), std::io::Error> {
+    let borrowed_fd = fd.as_fd();
+    fs_verity_enable_inner(borrowed_fd.as_raw_fd(), block_size, alg, salt)
+}
+
+fn fs_verity_enable_inner(raw_fd: i32, block_size: u32, alg: HashAlg, salt: &[u8]) -> Result<(), std::io::Error> {
     let mut arg: libc::fsverity_enable_arg = unsafe {
         // Safety: the all-zero bit pattern is valid for fsverity_enable_arg; zeroing the padding is required.
         core::mem::zeroed()
@@ -103,10 +106,9 @@ pub fn fs_verity_enable<F: AsFd>(fd: F, block_size: u32, alg: HashAlg, salt: &[u
     arg.sig_size = 0;
     arg.sig_ptr = 0;
 
-    let f: BorrowedFd = fd.as_fd();
     let ioctl_result = unsafe {
         // Safety: version must equal 1; salt points to a valid buffer if present, or is null otherwise; reserved padding is zero.
-        libc::ioctl(f.as_raw_fd(), libc::FS_IOC_ENABLE_VERITY, core::ptr::from_ref(&arg).cast::<core::ffi::c_void>())
+        libc::ioctl(raw_fd, libc::FS_IOC_ENABLE_VERITY, core::ptr::from_ref(&arg).cast::<core::ffi::c_void>())
     };
     if ioctl_result == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
@@ -115,6 +117,11 @@ pub fn fs_verity_enable<F: AsFd>(fd: F, block_size: u32, alg: HashAlg, salt: &[u
 ///
 /// If fs-verity is not enabled on the file, this function returns an error.
 pub fn fs_verity_measure<F: AsFd>(fd: F) -> Result<HashAlgValue, std::io::Error> {
+    let borrowed_fd = fd.as_fd();
+    fs_verity_measure_inner(borrowed_fd.as_raw_fd())
+}
+
+fn fs_verity_measure_inner(raw_fd: i32) -> Result<HashAlgValue, std::io::Error> {
     #[repr(C)]
     struct FsVerityDigestBuf {
         header: libc::fsverity_digest,
@@ -132,12 +139,11 @@ pub fn fs_verity_measure<F: AsFd>(fd: F) -> Result<HashAlgValue, std::io::Error>
     assert_eq!(size_of::<libc::fsverity_digest>(), offset_of!(FsVerityDigestBuf, digest),);
     arg.header.digest_size = HashAlg::MAX_HASH_LEN as u16;
 
-    let f: BorrowedFd = fd.as_fd();
     let ioctl_result = unsafe {
         // Safety:
         // digest takes the role of the flexible array member field at the end of the fsverity_digest struct (which is zero-sized in the rust bindings); its length matches the digest_size value.
         // alignment of the FsVerityDigestBuf pointer is >= that of fsverity_digest
-        libc::ioctl(f.as_raw_fd(), libc::FS_IOC_MEASURE_VERITY, core::ptr::from_mut(&mut arg).cast::<core::ffi::c_void>())
+        libc::ioctl(raw_fd, libc::FS_IOC_MEASURE_VERITY, core::ptr::from_mut(&mut arg).cast::<core::ffi::c_void>())
     };
     if ioctl_result != 0 {
         return Err(std::io::Error::last_os_error());

@@ -1,7 +1,12 @@
 [package]
-name = "fs-verity-uapi"
+name = "fs_verity_uapi"
 version = "1.0.0"
 edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "bindings to the Linux fs-verity userspace API"
+repository = "https://github.com/hwjsnc/fs-verity-uapi-rs"
+readme = "README.md"
+categories = ["os::linux-apis", "filesystem", "cryptography"]
 
 [dependencies]
 libc = "0.2.192"
